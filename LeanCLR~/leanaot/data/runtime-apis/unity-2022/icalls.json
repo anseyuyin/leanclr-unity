@@ -2803,5 +2803,30 @@
     "name": "System.WindowsConsoleDriver::SetConsoleMode(System.IntPtr,System.Int32)",
     "func": "SystemWindowsConsoleDriver::set_console_mode",
     "header": "icalls/system_windowsconsoledriver.h"
+  },
+  {
+    "name": "LeanCLR.Dhe::LoadRuntimeDiffText(System.String)",
+    "func": "LeanCLRDhe::load_runtime_diff_text",
+    "header": "icalls/leanclr_dhe.h"
+  },
+  {
+    "name": "LeanCLR.Dhe::IsHotModule(System.String)",
+    "func": "LeanCLRDhe::is_hot_module",
+    "header": "icalls/leanclr_dhe.h"
+  },
+  {
+    "name": "LeanCLR.Dhe::GetStats()",
+    "func": "LeanCLRDhe::get_stats",
+    "header": "icalls/leanclr_dhe.h"
+  },
+  {
+    "name": "LeanCLR.Dhe::GetTrace()",
+    "func": "LeanCLRDhe::get_trace",
+    "header": "icalls/leanclr_dhe.h"
+  },
+  {
+    "name": "LeanCLR.Dhe::ResetStats()",
+    "func": "LeanCLRDhe::reset_stats",
+    "header": "icalls/leanclr_dhe.h"
   }
 ]

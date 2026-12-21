@@ -51,6 +51,9 @@ class InternalCalls
     // Register/get internal call functions
     static void register_internal_call(const char* name, InternalCallFunction func, InternalCallInvoker invoker);
     static const InternalCallRegistry* get_internal_call(const char* name);
+    // Resolve an internal call entry by AOT-style name "{DeclType}::{Name}({params})" (falls back to the
+    // name without parameter list). Used by runtime-resolved icall wrappers for managed internal calls.
+    static InternalCallFunction get_internal_call_function_by_name(const char* name);
     static RtResult<const InternalCallRegistry*> get_internal_call_by_method(const metadata::RtMethodInfo* method);
 
     // Register/get newobj internal calls

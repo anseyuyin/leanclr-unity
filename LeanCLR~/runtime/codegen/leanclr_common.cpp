@@ -69,8 +69,26 @@ void* resolve_metadata_token(metadata::RtModuleDef* mod, uint32_t token, const m
     metadata::RtToken t = metadata::RtToken::decode(token);
     metadata::RtGenericContainerContext gcc = {generic_method_info ? generic_method_info->parent->generic_container : nullptr,
                                                generic_method_info ? generic_method_info->generic_container : nullptr};
-    const metadata::RtGenericContext* generic_context =
-        generic_method_info && generic_method_info->generic_method ? &generic_method_info->generic_method->generic_context : nullptr;
+    // 泛型类型实例上的方法（generic_method_info->generic_method == nullptr）需要从父类的泛型实例
+    // 构造 class_inst，否则 `!0` / `!0[]` 等 TypeSpec 无法解析。
+    metadata::RtGenericContext method_generic_context = {};
+    const metadata::RtGenericContext* generic_context = nullptr;
+    if (generic_method_info != nullptr)
+    {
+        if (generic_method_info->generic_method != nullptr)
+        {
+            method_generic_context = generic_method_info->generic_method->generic_context;
+            generic_context = &method_generic_context;
+        }
+        else if (generic_method_info->parent != nullptr && generic_method_info->parent->by_val != nullptr &&
+                 generic_method_info->parent->by_val->ele_type == metadata::RtElementType::GenericInst &&
+                 generic_method_info->parent->by_val->data.generic_class != nullptr)
+        {
+            method_generic_context.class_inst = generic_method_info->parent->by_val->data.generic_class->class_inst;
+            method_generic_context.method_inst = nullptr;
+            generic_context = &method_generic_context;
+        }
+    }
     switch (t.table_type)
     {
     case metadata::TableType::TypeDef:

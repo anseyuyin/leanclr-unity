@@ -1,4 +1,6 @@
 #include "internal_calls.h"
+
+#include <cstring>
 #include "method.h"
 #include "class.h"
 #include "metadata/module_def.h"
@@ -64,6 +66,28 @@ const InternalCallRegistry* InternalCalls::get_internal_call(const char* name)
     auto it = g_internalCallMap.find(name);
     if (it != g_internalCallMap.end())
         return &it->second;
+    return nullptr;
+}
+
+InternalCallFunction InternalCalls::get_internal_call_function_by_name(const char* name)
+{
+    if (name == nullptr)
+    {
+        return nullptr;
+    }
+    auto it = g_internalCallMap.find(name);
+    if (it != g_internalCallMap.end())
+        return it->second.func;
+    const char* params_start = std::strchr(name, '(');
+    if (params_start != nullptr && params_start > name)
+    {
+        utils::Utf8StringBuilder short_name;
+        short_name.append_cstr(name, static_cast<size_t>(params_start - name));
+        short_name.sure_null_terminator_but_not_append();
+        it = g_internalCallMap.find(short_name.get_const_chars());
+        if (it != g_internalCallMap.end())
+            return it->second.func;
+    }
     return nullptr;
 }
 

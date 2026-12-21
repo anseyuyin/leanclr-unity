@@ -671,6 +671,13 @@ inline RtResult<const metadata::RtMethodInfo*> get_virtual_method_impl(vm::RtObj
     return vm::Method::get_virtual_method_impl(obj, virtual_method);
 }
 
+// Resolve the virtual method implementation on a class (used for `constrained.` callvirt on value types).
+inline RtResult<const metadata::RtMethodInfo*> get_virtual_method_impl_on_klass(const metadata::RtClass* klass,
+                                                                               const metadata::RtMethodInfo* virtual_method) noexcept
+{
+    return vm::Method::get_virtual_method_impl_on_klass(klass, virtual_method);
+}
+
 inline RtResult<const metadata::RtMethodInfo*> get_static_interface_method_impl(const metadata::RtClass* klass,
                                                                                 const metadata::RtMethodInfo* interface_method) noexcept
 {
@@ -885,7 +892,12 @@ inline intptr_t cast_float_to_intptr(Src value) noexcept
 
 inline vm::InternalCallFunction resolve_internal_call(const char* name) noexcept
 {
-    return (vm::InternalCallFunction)vm::InternalCalls::get_lite_internal_call(name);
+    vm::InternalCallFunction func = (vm::InternalCallFunction)vm::InternalCalls::get_lite_internal_call(name);
+    if (func == nullptr)
+    {
+        func = vm::InternalCalls::get_internal_call_function_by_name(name);
+    }
+    return func;
 }
 
 inline void profile_inc_call_count(const metadata::RtMethodInfo* method) noexcept

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 #include "core/rt_base.h"
 #include "metadata/module_def.h"
 
@@ -31,8 +33,18 @@ class Dhe
 
     // Record method binding decisions for AOT hit-rate statistics.
     static void record_bind(const RtModuleDef* mod, bool bound_to_aot);
+    // Same as record_bind, additionally recording the method name in the bind trace.
+    static void record_method_bind(const RtMethodInfo* method, bool bound_to_aot);
     static void print_stats();
     static void reset();
+    // Clear bind statistics and the bind trace but keep the registered diff tables.
+    static void reset_stats();
+    // True when a diff table has been registered for the given module short name.
+    static bool is_hot_module_by_name(const char* module_name);
+    // Per-module bind statistics in the "dhe-stats: module=... aot=... interp=... rate=...%" format.
+    static std::string get_stats_text();
+    // Per-method bind decisions in the "dhe-bind: AOT|INTERP Type::Method" format.
+    static std::string get_trace_text();
 };
 
 } // namespace metadata

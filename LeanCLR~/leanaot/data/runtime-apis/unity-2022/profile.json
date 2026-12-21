@@ -19,6 +19,7 @@
     "System.Runtime.Remoting",
     "netstandard",
     "UnityEngine",
-    "UnityEngine.CoreModule"
+    "UnityEngine.CoreModule",
+    "LeanCLR.Runtime"
   ]
 }

@@ -239,10 +239,7 @@ RtResult<InvokeTypeAndMethod> Shim::get_invoker(const metadata::RtMethodInfo* me
         const metadata::RtAotMethodDefData* aot_data = metadata::AotModule::find_aot_method_impl(method);
         if (aot_data != nullptr)
         {
-            if (metadata::Dhe::is_hot_module(method->parent->image))
-            {
-                metadata::Dhe::record_bind(method->parent->image, true);
-            }
+            metadata::Dhe::record_method_bind(method, true);
             RET_OK(InvokeTypeAndMethod(RtInvokerType::Aot, aot_data->invoke_method_ptr));
         }
 
@@ -269,10 +266,7 @@ RtResult<InvokeTypeAndMethod> Shim::get_invoker(const metadata::RtMethodInfo* me
                 RET_OK(InvokeTypeAndMethod(RtInvokerType::PInvoke, fn_not_implemented_pinvoke_invoker));
             }
         }
-        if (metadata::Dhe::is_hot_module(method->parent->image))
-        {
-            metadata::Dhe::record_bind(method->parent->image, false);
-        }
+        metadata::Dhe::record_method_bind(method, false);
         RET_OK(InvokeTypeAndMethod(RtInvokerType::Interpreter, fn_interpreter_invoker));
     }
 

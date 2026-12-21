@@ -7,7 +7,9 @@
 #include <string>
 #include <vector>
 
+#include "metadata/metadata_name.h"
 #include "utils/hashmap.h"
+#include "utils/string_builder.h"
 
 namespace leanclr
 {
@@ -37,6 +39,7 @@ struct ModuleDiff
     std::vector<TokenPair> method_spec_map;
     std::vector<TokenPair> user_string_map;
     std::vector<TokenPair> aot_method_map; // hot method token -> baseline method token
+    std::vector<std::string> trace;        // per-method bind decisions
     uint32_t aot_bound;
     uint32_t interp_bound;
 
@@ -343,7 +346,55 @@ void Dhe::record_bind(const RtModuleDef* mod, bool bound_to_aot)
     }
 }
 
-void Dhe::print_stats()
+void Dhe::record_method_bind(const RtMethodInfo* method, bool bound_to_aot)
+{
+    if (method == nullptr || method->parent == nullptr)
+    {
+        return;
+    }
+    const RtModuleDef* mod = method->parent->image;
+    if (mod == nullptr)
+    {
+        return;
+    }
+    const char* name = mod->get_name_no_ext();
+    if (name == nullptr)
+    {
+        return;
+    }
+    auto it = s_module_diffs.find(name);
+    if (it == s_module_diffs.end())
+    {
+        return;
+    }
+    if (bound_to_aot)
+    {
+        it->second.aot_bound++;
+    }
+    else
+    {
+        it->second.interp_bound++;
+    }
+    utils::Utf8StringBuilder sb;
+    if (metadata::MetadataName::append_method_full_name_without_params(sb, method, metadata::TypeNameFormat::IL).is_err())
+    {
+        return;
+    }
+    std::string line = bound_to_aot ? "dhe-bind: AOT " : "dhe-bind: INTERP ";
+    line += sb.get_const_chars();
+    it->second.trace.push_back(line);
+}
+
+bool Dhe::is_hot_module_by_name(const char* module_name)
+{
+    if (module_name == nullptr)
+    {
+        return false;
+    }
+    return s_module_diffs.find(module_name) != s_module_diffs.end();
+}
+
+std::string Dhe::get_stats_text()
 {
     std::vector<std::string> names;
     for (auto it = s_module_diffs.begin(); it != s_module_diffs.end(); ++it)
@@ -351,13 +402,55 @@ void Dhe::print_stats()
         names.push_back(it->first);
     }
     std::sort(names.begin(), names.end());
+    std::string out;
+    char line[512];
     for (size_t i = 0; i < names.size(); ++i)
     {
         const ModuleDiff& diff = s_module_diffs[names[i]];
         uint32_t total = diff.aot_bound + diff.interp_bound;
         double rate = total > 0 ? (100.0 * static_cast<double>(diff.aot_bound) / static_cast<double>(total)) : 0.0;
-        std::printf("dhe-stats: module=%s aot=%u interp=%u rate=%.1f%%\n", diff.module_name.c_str(), diff.aot_bound, diff.interp_bound, rate);
+        std::snprintf(line, sizeof(line), "dhe-stats: module=%s aot=%u interp=%u rate=%.1f%%\n", diff.module_name.c_str(), diff.aot_bound,
+                      diff.interp_bound, rate);
+        out += line;
     }
+    return out;
+}
+
+std::string Dhe::get_trace_text()
+{
+    std::vector<std::string> names;
+    for (auto it = s_module_diffs.begin(); it != s_module_diffs.end(); ++it)
+    {
+        names.push_back(it->first);
+    }
+    std::sort(names.begin(), names.end());
+    std::string out;
+    for (size_t i = 0; i < names.size(); ++i)
+    {
+        const ModuleDiff& diff = s_module_diffs[names[i]];
+        for (size_t j = 0; j < diff.trace.size(); ++j)
+        {
+            out += diff.trace[j];
+            out += '\n';
+        }
+    }
+    return out;
+}
+
+void Dhe::reset_stats()
+{
+    for (auto it = s_module_diffs.begin(); it != s_module_diffs.end(); ++it)
+    {
+        it->second.aot_bound = 0;
+        it->second.interp_bound = 0;
+        it->second.trace.clear();
+    }
+}
+
+void Dhe::print_stats()
+{
+    std::string text = get_stats_text();
+    std::fputs(text.c_str(), stdout);
 }
 
 void Dhe::reset()

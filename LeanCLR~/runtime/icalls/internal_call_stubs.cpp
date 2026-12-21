@@ -76,6 +76,7 @@
 #include "system_windowsconsoledriver.h"
 #include "interop.h"
 #include "leanclr_profile.h"
+#include "leanclr_dhe.h"
 
 namespace leanclr
 {
@@ -168,6 +169,7 @@ void InternalCallStubs::get_internal_call_entries(utils::Vector<vm::InternalCall
     Append(entries, SystemSecurityCryptographyRNGCryptoServiceProvider::get_internal_call_entries());
     Append(entries, SystemSecuritySecurityManager::get_internal_call_entries());
     Append(entries, LeanCLRProfile::get_internal_call_entries());
+    Append(entries, LeanCLRDhe::get_internal_call_entries());
 }
 
 void InternalCallStubs::get_newobj_internal_call_entries(utils::Vector<vm::NewobjInternalCallEntry>& entries) noexcept
