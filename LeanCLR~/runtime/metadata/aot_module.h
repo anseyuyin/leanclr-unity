@@ -16,6 +16,8 @@ class AotModule
     static const RtAotModuleData* find_aot_module_by_name(const char* module_name);
     static const RtAotMethodDefData* find_aot_method_impl(const RtMethodInfo* method);
     static const RtAotMethodDefData* find_aot_method_def_impl(const RtModuleDef* module, EncodedTokenId token);
+    static const RtAotGenericMethodData* find_aot_generic_method_impl(const RtModuleDef* module, EncodedTokenId token, const RtGenericInst* class_inst,
+                                                                      const RtGenericInst* method_inst);
     static const RtAotMethodMonoPInvokeCallbackData* find_mono_pinvoke_callback_method(const RtModuleDef* module, EncodedTokenId token);
 };
 } // namespace metadata

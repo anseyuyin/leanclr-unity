@@ -9,6 +9,9 @@
 #include "vm/rt_string.h"
 #include "vm/pinvoke.h"
 #include "vm/rt_exception.h"
+#include "vm/generic_method.h"
+#include "metadata/metadata_cache.h"
+#include "metadata/dhe.h"
 
 #if LEANCLR_PLATFORM_WIN
 #include <windows.h>
@@ -212,8 +215,185 @@ void resolve_generic_metadata_tokens(metadata::RtModuleDef* mod, const uint32_t*
 {
     for (size_t i = 0; i < count; i++)
     {
-        resolved_metadatas[i] = resolve_metadata_token(mod, tokens[i], generic_method_info);
+        uint32_t token = metadata::Dhe::translate_aot_token(mod, tokens[i]);
+        resolved_metadatas[i] = resolve_metadata_token(mod, token, generic_method_info);
     }
+}
+
+const metadata::RtTypeSig* resolve_aot_type_desc(metadata::RtModuleDef* mod, const metadata::RtAotTypeDesc* desc)
+{
+    if (mod == nullptr || desc == nullptr)
+    {
+        return nullptr;
+    }
+    metadata::RtModuleDef* target_mod = mod;
+    if (desc->module_name != nullptr)
+    {
+        metadata::RtModuleDef* found = metadata::RtModuleDef::find_module(desc->module_name);
+        if (found == nullptr)
+        {
+            return nullptr;
+        }
+        target_mod = found;
+    }
+    switch (static_cast<metadata::RtAotTypeDescKind>(desc->kind))
+    {
+    case metadata::RtAotTypeDescKind::Primitive:
+    {
+        metadata::RtTypeSig sig{};
+        sig.ele_type = static_cast<metadata::RtElementType>(desc->token);
+        sig.by_ref = 0;
+        auto ret = metadata::MetadataCache::get_pooled_typesig(sig);
+        return ret.is_ok() ? ret.unwrap() : nullptr;
+    }
+    case metadata::RtAotTypeDescKind::TypeDefOrRef:
+    {
+        uint32_t desc_token = desc->token;
+        if (metadata::Dhe::is_hot_module(target_mod))
+        {
+            desc_token = metadata::Dhe::translate_aot_token(target_mod, desc_token);
+        }
+        metadata::RtToken token = metadata::RtToken::decode(desc_token);
+        auto ret = target_mod->get_typesig_by_type_def_ref_spec_token(token, metadata::RtGenericContainerContext{nullptr, nullptr}, nullptr);
+        return ret.is_ok() ? ret.unwrap() : nullptr;
+    }
+    case metadata::RtAotTypeDescKind::GenericInst:
+    {
+        if (desc->arg_count == 0 || desc->arg_count > metadata::RT_MAX_GENERIC_PARAM_COUNT || desc->args == nullptr)
+        {
+            return nullptr;
+        }
+        uint32_t desc_token = desc->token;
+        if (metadata::Dhe::is_hot_module(target_mod))
+        {
+            desc_token = metadata::Dhe::translate_aot_token(target_mod, desc_token);
+        }
+        metadata::RtToken token = metadata::RtToken::decode(desc_token);
+        auto base_ret = target_mod->get_typesig_by_type_def_ref_spec_token(token, metadata::RtGenericContainerContext{nullptr, nullptr}, nullptr);
+        if (base_ret.is_err())
+        {
+            return nullptr;
+        }
+        const metadata::RtTypeSig* base_sig = base_ret.unwrap();
+        if (base_sig->ele_type != metadata::RtElementType::Class && base_sig->ele_type != metadata::RtElementType::ValueType)
+        {
+            return nullptr;
+        }
+        const metadata::RtTypeSig* arg_sigs[metadata::RT_MAX_GENERIC_PARAM_COUNT];
+        for (uint32_t i = 0; i < desc->arg_count; ++i)
+        {
+            arg_sigs[i] = resolve_aot_type_desc(mod, &desc->args[i]);
+            if (arg_sigs[i] == nullptr)
+            {
+                return nullptr;
+            }
+        }
+        auto gi_ret = metadata::MetadataCache::get_pooled_generic_inst(arg_sigs, static_cast<uint8_t>(desc->arg_count));
+        if (gi_ret.is_err())
+        {
+            return nullptr;
+        }
+        const metadata::RtGenericClass* gc = metadata::MetadataCache::get_pooled_generic_class(base_sig->data.type_def_gid, gi_ret.unwrap());
+        metadata::RtTypeSig sig{};
+        sig.ele_type = metadata::RtElementType::GenericInst;
+        sig.by_ref = 0;
+        sig.data.generic_class = gc;
+        auto ret = metadata::MetadataCache::get_pooled_typesig(sig);
+        return ret.is_ok() ? ret.unwrap() : nullptr;
+    }
+    case metadata::RtAotTypeDescKind::SzArray:
+    {
+        const metadata::RtTypeSig* elem = resolve_aot_type_desc(mod, desc->args);
+        if (elem == nullptr)
+        {
+            return nullptr;
+        }
+        auto ret = metadata::MetadataCache::get_pooled_szarray_typesig_by_element_typesig(elem, false);
+        return ret.is_ok() ? ret.unwrap() : nullptr;
+    }
+    case metadata::RtAotTypeDescKind::Array:
+    {
+        const metadata::RtTypeSig* elem = resolve_aot_type_desc(mod, desc->args);
+        if (elem == nullptr)
+        {
+            return nullptr;
+        }
+        auto ret = metadata::MetadataCache::get_pooled_array_typesig_by_element_typesig(elem, desc->rank, false);
+        return ret.is_ok() ? ret.unwrap() : nullptr;
+    }
+    case metadata::RtAotTypeDescKind::Ptr:
+    {
+        const metadata::RtTypeSig* elem = resolve_aot_type_desc(mod, desc->args);
+        if (elem == nullptr)
+        {
+            return nullptr;
+        }
+        auto ret = metadata::MetadataCache::get_pooled_ptr_typesig_by_element_typesig(elem, false);
+        return ret.is_ok() ? ret.unwrap() : nullptr;
+    }
+    default:
+        return nullptr;
+    }
+}
+
+const metadata::RtGenericInst* resolve_aot_generic_inst_args(metadata::RtModuleDef* mod, const metadata::RtAotTypeDesc* args, uint32_t count)
+{
+    if (mod == nullptr || args == nullptr || count == 0 || count > metadata::RT_MAX_GENERIC_PARAM_COUNT)
+    {
+        return nullptr;
+    }
+    const metadata::RtTypeSig* arg_sigs[metadata::RT_MAX_GENERIC_PARAM_COUNT];
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        arg_sigs[i] = resolve_aot_type_desc(mod, &args[i]);
+        if (arg_sigs[i] == nullptr)
+        {
+            return nullptr;
+        }
+    }
+    auto ret = metadata::MetadataCache::get_pooled_generic_inst(arg_sigs, static_cast<uint8_t>(count));
+    return ret.is_ok() ? ret.unwrap() : nullptr;
+}
+
+const metadata::RtMethodInfo* resolve_generic_method_instance(metadata::RtModuleDef* mod, uint32_t method_token, const metadata::RtAotTypeDesc* class_args,
+                                                              uint32_t class_arg_count, const metadata::RtAotTypeDesc* method_args, uint32_t method_arg_count)
+{
+    if (mod == nullptr)
+    {
+        return nullptr;
+    }
+    uint32_t translated_token = metadata::Dhe::translate_aot_token(mod, method_token);
+    metadata::RtToken token = metadata::RtToken::decode(translated_token);
+    auto base_ret = mod->get_method_by_token(token, metadata::RtGenericContainerContext{nullptr, nullptr}, nullptr);
+    if (base_ret.is_err())
+    {
+        return nullptr;
+    }
+    const metadata::RtMethodInfo* base = base_ret.unwrap();
+    const metadata::RtGenericInst* class_inst = class_arg_count > 0 ? resolve_aot_generic_inst_args(mod, class_args, class_arg_count) : nullptr;
+    const metadata::RtGenericInst* method_inst = method_arg_count > 0 ? resolve_aot_generic_inst_args(mod, method_args, method_arg_count) : nullptr;
+    if ((class_arg_count > 0 && class_inst == nullptr) || (method_arg_count > 0 && method_inst == nullptr))
+    {
+        return nullptr;
+    }
+    if (class_inst == nullptr && method_inst == nullptr)
+    {
+        return base;
+    }
+    if (base->generic_method != nullptr)
+    {
+        return nullptr;
+    }
+    if ((vm::Class::is_generic(base->parent) || vm::Class::is_generic_inst(base->parent)) && class_inst == nullptr)
+    {
+        return nullptr;
+    }
+    if (base->generic_container != nullptr && method_inst == nullptr)
+    {
+        return nullptr;
+    }
+    auto inflated_ret = vm::GenericMethod::get_method(base, class_inst, method_inst);
+    return inflated_ret.is_ok() ? inflated_ret.unwrap() : nullptr;
 }
 
 RtMarshalAnsiStr marshal_managed_string_to_ansi_string(vm::RtString* str, AnsiStringBuilder& temp) noexcept

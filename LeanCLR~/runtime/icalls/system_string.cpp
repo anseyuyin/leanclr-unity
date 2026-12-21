@@ -132,6 +132,13 @@ RtResult<vm::RtString*> SystemString::newobj_utf8chars_range(const int8_t* chars
     RET_OK(utf16_string);
 }
 
+RtResult<vm::RtString*> SystemString::newobj_utf8chars_range_encoding(const int8_t* chars, int32_t start_index, int32_t length,
+                                                                      vm::RtObject* encoding) noexcept
+{
+    (void)encoding;
+    return newobj_utf8chars_range(chars, start_index, length);
+}
+
 /// @newobj: System.String::.ctor(System.SByte*,System.Int32,System.Int32)
 static RtResultVoid newobj_utf8chars_range_invoker(metadata::RtManagedMethodPointer methodPtr, const metadata::RtMethodInfo* method,
                                                    const interp::RtStackObject* params, interp::RtStackObject* ret) noexcept

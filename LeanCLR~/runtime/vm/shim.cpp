@@ -13,6 +13,7 @@
 #include "metadata/metadata_name.h"
 #include "metadata/module_def.h"
 #include "metadata/aot_module.h"
+#include "metadata/dhe.h"
 
 namespace leanclr
 {
@@ -27,12 +28,9 @@ namespace
 RtResultVoid fn_interpreter_invoker(metadata::RtManagedMethodPointer method_pointer, const metadata::RtMethodInfo* method, const interp::RtStackObject* params,
                                     interp::RtStackObject* ret) noexcept
 {
-    if (method_pointer != method->method_ptr)
-    {
-        assert(Class::is_value_type(method->parent));
-        assert(method_pointer == method->virtual_method_ptr);
-        const_cast<interp::RtStackObject*>(params)[0].obj = params[0].obj + 1;
-    }
+    // 约定：调用方（bridge / Runtime::invoke_* 的 convert_params_to_temp_buffer）已经把值类型的 this 调整为
+    // 装箱数据指针（boxed object + sizeof(RtObject)），这里不再做二次调整（原先按
+    // method_pointer != method->method_ptr 再 +1 会导致 bridge 路径重复解箱）。
     DECLARING_AND_UNWRAP_OR_RET_ERR_ON_FAIL(const interp::RtStackObject*, result, interp::Interpreter::execute(method, params));
     if (method->ret_stack_object_size > 0)
     {
@@ -241,6 +239,10 @@ RtResult<InvokeTypeAndMethod> Shim::get_invoker(const metadata::RtMethodInfo* me
         const metadata::RtAotMethodDefData* aot_data = metadata::AotModule::find_aot_method_impl(method);
         if (aot_data != nullptr)
         {
+            if (metadata::Dhe::is_hot_module(method->parent->image))
+            {
+                metadata::Dhe::record_bind(method->parent->image, true);
+            }
             RET_OK(InvokeTypeAndMethod(RtInvokerType::Aot, aot_data->invoke_method_ptr));
         }
 
@@ -266,6 +268,10 @@ RtResult<InvokeTypeAndMethod> Shim::get_invoker(const metadata::RtMethodInfo* me
             {
                 RET_OK(InvokeTypeAndMethod(RtInvokerType::PInvoke, fn_not_implemented_pinvoke_invoker));
             }
+        }
+        if (metadata::Dhe::is_hot_module(method->parent->image))
+        {
+            metadata::Dhe::record_bind(method->parent->image, false);
         }
         RET_OK(InvokeTypeAndMethod(RtInvokerType::Interpreter, fn_interpreter_invoker));
     }

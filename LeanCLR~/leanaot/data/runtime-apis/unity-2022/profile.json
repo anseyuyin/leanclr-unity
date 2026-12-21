@@ -1,0 +1,24 @@
+{
+  "name": "unity-2022",
+  "coreLibraryModules": [
+    "mscorlib",
+    "System",
+    "System.Core",
+    "System.Xml",
+    "System.Xml.Linq",
+    "System.Runtime.Serialization",
+    "System.Numerics",
+    "System.Data",
+    "System.Configuration",
+    "System.Security",
+    "System.Transactions",
+    "System.Web",
+    "System.Windows.Forms",
+    "System.Drawing",
+    "System.EnterpriseServices",
+    "System.Runtime.Remoting",
+    "netstandard",
+    "UnityEngine",
+    "UnityEngine.CoreModule"
+  ]
+}

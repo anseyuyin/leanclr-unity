@@ -177,6 +177,31 @@ const RtMethodInfo* Method::find_matched_method_in_class(const RtClass* klass, c
     return nullptr;
 }
 
+// Static interface method dispatch (C# 11 static abstract/virtual interface members).
+// Simplified port: locate a static method on the target class with the same name and signature,
+// otherwise fall back to the interface's default static implementation when it has a body.
+RtResult<const RtMethodInfo*> Method::get_static_interface_method_impl_on_klass(const RtClass* klass, const RtMethodInfo* interface_method)
+{
+    if (!is_static(interface_method) || !Class::is_interface(interface_method->parent))
+    {
+        RET_ERR(RtErr::MissingMethod);
+    }
+    const RtMethodInfo** methods = klass->methods;
+    for (size_t i = 0; i < klass->method_count; ++i)
+    {
+        const RtMethodInfo* candidate = methods[i];
+        if (is_static(candidate) && is_method_signature_equal(candidate, interface_method, true, false))
+        {
+            RET_OK(candidate);
+        }
+    }
+    if (!is_abstract(interface_method) && has_method_body(interface_method))
+    {
+        RET_OK(interface_method);
+    }
+    RET_ERR(RtErr::MissingMethod);
+}
+
 const RtMethodInfo* Method::find_matched_method_in_class_by_name_and_signature(const RtClass* klass, const char* name, const RtTypeSig* const* param_type_sigs,
                                                                                size_t param_count)
 {

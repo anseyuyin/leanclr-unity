@@ -42,6 +42,11 @@ class GarbageCollector
         GcHeapImpl::collect();
     }
 
+    static bool is_allocated_object(const vm::RtObject* obj)
+    {
+        return GcHeapImpl::is_allocated_object(obj);
+    }
+
     static bool maybe_collect()
     {
         return GcHeapImpl::maybe_collect();

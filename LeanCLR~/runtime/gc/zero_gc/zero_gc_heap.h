@@ -32,6 +32,11 @@ class ZeroGcHeap
     static int64_t get_heap_size();
     static int32_t get_collection_count();
 
+    static bool is_allocated_object(const vm::RtObject* obj)
+    {
+        return obj != nullptr && obj->klass != nullptr;
+    }
+
     static void set_gc_mode(GCMode mode)
     {
         (void)mode;

@@ -922,6 +922,38 @@ struct RtAotMethodMonoPInvokeCallbackData
     RtNativeMethodPointer native_method_ptr;
 };
 
+// AOT generic type argument descriptor: resolved at runtime to canonical RtTypeSig/RtGenericInst for matching generic instances
+enum class RtAotTypeDescKind : uint8_t
+{
+    Primitive = 0,    // token = RtElementType value (I4/String/Object/...)
+    TypeDefOrRef = 1, // token = TypeDef token (0x02xxxxxx), module_name = defining module
+    GenericInst = 2,  // token = generic type definition TypeDef token; args/arg_count = generic argument descriptors
+    SzArray = 3,      // args points to element type descriptor (single element)
+    Array = 4,        // args points to element type descriptor; rank = array rank
+    Ptr = 5,          // args points to element type descriptor
+};
+
+struct RtAotTypeDesc
+{
+    uint8_t kind;
+    uint8_t rank;
+    uint16_t arg_count;
+    uint32_t token;
+    const char* module_name;
+    const RtAotTypeDesc* args;
+};
+
+// AOT generic method instance entry: base method token + class/method instantiation descriptors + method pointers
+struct RtAotGenericMethodData
+{
+    EncodedTokenId token;
+    const RtAotTypeDesc* class_args;
+    uint32_t class_arg_count;
+    const RtAotTypeDesc* method_args;
+    uint32_t method_arg_count;
+    RtAotMethodDefData method_data;
+};
+
 struct RtAotModuleData
 {
     const char* module_name;
@@ -931,6 +963,8 @@ struct RtAotModuleData
     uint32_t method_def_entry_count;
     const RtAotMethodMonoPInvokeCallbackData* mono_pinvoke_callback_entries;
     uint32_t mono_pinvoke_callback_entry_count;
+    const RtAotGenericMethodData* generic_method_entries;
+    uint32_t generic_method_entry_count;
 };
 
 struct RtAotModulesData

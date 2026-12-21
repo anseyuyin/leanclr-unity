@@ -34,6 +34,8 @@ class MarkSweepHeap
 
     static void set_gc_mode(GCMode mode);
 
+    static bool is_allocated_object(const vm::RtObject* obj);
+
     static void write_barrier(vm::RtObject** obj_ref_location, vm::RtObject* new_obj)
     {
         *obj_ref_location = new_obj;
