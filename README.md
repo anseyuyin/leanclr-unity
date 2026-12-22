@@ -40,6 +40,15 @@
 
 安装后打开 **LeanCLR → Settings...** 启用集成，按文档发布 Player 即可。示例工程：[leanclr-unity-demo](https://github.com/focus-creative-games/leanclr-unity-demo)。
 
+## 本 fork 的改动（CilForge 集成）
+
+本仓库是 `anseyuyin/leanclr-unity`（`https://github.com/anseyuyin/leanclr-unity.git`），用于配合 CilForge（`https://git.code.tencent.com/anse/CilForge.git`，Rust 重写的 AOT 编译器）做 Unity 实机验收，相对上游的主要差异：
+
+- **生成器替换**：`LeanCLR~/leanaot/LeanAOT.exe`、`win-x64/LeanAOT.exe`、`osx-arm64/LeanAOT`、`osx-x64/LeanAOT` 均替换为 CilForge 构建产物（Windows 为拷贝、macOS 为交叉编译，保持可执行位）；`win-x64/LeanAOT-official.exe` 保留官方版作对照。
+- **profile 数据**：`LeanCLR~/leanaot/data/runtime-apis/unity-2022/` 与 CilForge `data/runtime-apis/unity-2022/` 保持同步（`profile.json` 少 `source`/`license` 两字段）。
+- **runtime 分叉**：`LeanCLR~/runtime` 是从 `leanclr` 主仓手工分叉的副本，额外移植泛型 AOT、异常处理 AOT、DHE 差分混合执行、GC 根扫描，以及 `LeanCLR.Dhe` 托管接口（`Runtime/Dhe.cs` + `runtime/icalls/leanclr_dhe.*`、`icalls.json` 中 5 条 `LeanCLR.Dhe::*`）。
+- **维护规则**：改动契约扩展需与 `https://github.com/anseyuyin/leanclr.git` 同步修改；同步流程、改动矩阵与自动校验见 CilForge 仓库 `docs/08-repos-and-sync.md`（`python tools/sync_check.py`）。runtime 注释须纯英文（MSVC CP936 读取无 BOM UTF-8）。
+
 ## 相关仓库
 
 | 仓库 | 说明 |
