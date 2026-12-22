@@ -46,6 +46,7 @@
 
 - **生成器替换**：`LeanCLR~/leanaot/LeanAOT.exe`、`win-x64/LeanAOT.exe`、`osx-arm64/LeanAOT`、`osx-x64/LeanAOT` 均替换为 CilForge 构建产物（Windows 为拷贝、macOS 为交叉编译，保持可执行位）；`win-x64/LeanAOT-official.exe` 保留官方版作对照。
 - **profile 数据**：`LeanCLR~/leanaot/data/runtime-apis/unity-2022/` 与 CilForge `data/runtime-apis/unity-2022/` 保持同步（`profile.json` 少 `source`/`license` 两字段）。
+- **热更差分 Editor 命令**：`Editor/Commands/HotUpdateDiffCommand.cs`（`LeanCLR.Commands.HotUpdateDiffCommand`）封装 CilForge `diff` 子命令，生成 `diff.json` 与运行时差分表 `<Module>.dhe`。菜单 `LeanCLR/Hot Update/Generate DHE Diff...`；脚本/CI 可用 `-executeMethod LeanCLR.Commands.HotUpdateDiffCommand.GenerateFromEnv`（环境变量 `LEANCLR_DIFF_HOTFIX` / `LEANCLR_DIFF_OUT` 必填，`LEANCLR_DIFF_BASELINE` / `LEANCLR_DIFF_ASSEMBLY` / `LEANCLR_GENERATOR` 可选）。默认基线取 CilForge 在 AOT 生成时写入的裁剪快照 `Library/LeanCLR/ManagedStripped/<BuildTarget>/<Assembly>.dll`（`--leanaot-managed-stripped-duplicate-path`），生成器优先取本地安装副本，其次包内 `LeanCLR~/leanaot` 的 CilForge 产物（不使用 `LeanAOT-official`）。仅限本 fork（官方 LeanAOT 无 `diff` 子命令）。
 - **runtime 分叉**：`LeanCLR~/runtime` 是从 `leanclr` 主仓手工分叉的副本，额外移植泛型 AOT、异常处理 AOT、DHE 差分混合执行、GC 根扫描，以及 `LeanCLR.Dhe` 托管接口（`Runtime/Dhe.cs` + `runtime/icalls/leanclr_dhe.*`、`icalls.json` 中 5 条 `LeanCLR.Dhe::*`）。
 - **维护规则**：改动契约扩展需与 `https://github.com/anseyuyin/leanclr.git` 同步修改；同步流程、改动矩阵与自动校验见 CilForge 仓库 `docs/08-repos-and-sync.md`（`python tools/sync_check.py`）。runtime 注释须纯英文（MSVC CP936 读取无 BOM UTF-8）。
 
