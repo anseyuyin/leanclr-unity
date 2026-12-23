@@ -93,6 +93,16 @@ namespace LeanCLR
                 }
             }
 
+            EditorGUILayout.Space(8);
+            EditorGUILayout.HelpBox(
+                "DHE（Differential Hybrid Execution）热更接入提示：\n" +
+                "1. 将热更模块短名加入 Lean AOT Settings → Lazy Loaded Assembly Names，不要加入 Hot Update Assembly Names；\n" +
+                "2. 先执行一次全量 AOT 构建，生成 Library/LeanCLR/ManagedStripped/<BuildTarget>/<Assembly>.dll 基线；\n" +
+                "3. 使用菜单 LeanCLR/Hot Update/Generate DHE Diff... 或 HotUpdateDiffCommand.GenerateFromEnv 生成 <Module>.dhe；\n" +
+                "4. 运行时先调用 LeanCLR.Dhe.LoadRuntimeDiffText(.dhe 文本)，再 Assembly.Load 同名热更 DLL。\n" +
+                "详见包内 Docs~/dhe-guide.md。",
+                MessageType.Info);
+
             if (EditorGUI.EndChangeCheck())
             {
                 _serializedObject.ApplyModifiedProperties();

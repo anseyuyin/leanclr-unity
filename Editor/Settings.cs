@@ -30,59 +30,59 @@ namespace LeanCLR
     [Serializable]
     public class LeanAOTSettings
     {
-        [Tooltip("When enabled, Lean AOT runs extra layout-related validation to catch native/managed layout mismatches earlier (diagnostics / strict workflows).")]
+        [Tooltip("开启后，生成器额外执行托管类型布局校验，尽早发现托管与原生结构体布局不匹配（仅官方 LeanAOT 生效；当前 CilForge 仅接收 --leanaot-enable-layout-validation，不产生实际校验逻辑）。")]
         public bool layoutValidation;
 
-        [Tooltip("Enable PGO profile instrumentation for LeanAOT/runtime integration.")]
+        [Tooltip("开启 PGO 采样：向生成器传 --leanaot-enable-pgo-profile=1，并定义运行时编译宏 LEANCLR_PGO_PROFILE=1，统计方法调用次数与开销；采样用包开启，正式包建议关闭。")]
         public bool enablePgoProfile;
 
-        [Tooltip("Paths to AOT rule files for Lean AOT (project-root-relative or absolute). Missing files fail the build. See https://doc.leanclr.com/docs/aot/rule-file")]
+        [Tooltip("AOT 规则文件列表（aot.xml，相对 Unity 工程根或绝对路径），对应 --leanaot-aot-rule-file；文件不存在会令构建失败。空规则文件表示默认全部 AOT。")]
         public string[] ruleFiles;
 
-        [Tooltip("Paths to PGO rule files for Lean AOT (project-root-relative or absolute). Missing files fail the build. See Docs~/pgo-rule-file.md in this package.")]
+        [Tooltip("PGO include 规则文件列表（相对 Unity 工程根或绝对路径），对应 --leanaot-pgo-rule-file；命中方法即使被 aot.xml 排除也会强制 AOT；文件不存在会令构建失败。")]
         public string[] pgoRuleFiles;
 
-        [Tooltip("Assemblies excluded from global-metadata.dat; load manually at runtime (e.g. Assembly.Load). They still participate in AOT compilation.")]
+        [Tooltip("延迟加载程序集短名列表：不写入 global-metadata.dat，但仍参与 AOT 编译。DHE 热更模块也必须列在这里（作为基线 AOT 模块，全量 AOT 构建会在 Library/LeanCLR/ManagedStripped/<BuildTarget>/<Assembly>.dll 留下 diff 基线），运行时先注册 .dhe 再手动 Assembly.Load 同名热更 DLL。不能与 Hot Update Assembly Names 重名。")]
         public string[] lazyLoadedAssemblyNames;
     }
 
     public enum GCMode
     {
-        [Tooltip("MarkSweep GC")]
+        [Tooltip("MarkSweep GC：精确标记-清除，会回收不可达对象（对应 -DLEANCLR_GC_MARK_SWEEP=1）")]
         MarkSweep = 0,
-        [Tooltip("Zero GC")]
+        [Tooltip("Zero GC：只分配不回收的 bump allocator，分配快但内存只涨不降（对应 -DLEANCLR_GC_ZERO_GC=1）")]
         Zero = 1,
     }
 
     [Serializable]
     public class GCSettings
     {
-        [Tooltip("GC Mode")]
+        [Tooltip("GC 模式")]
         public GCMode mode;
 
-        [Tooltip("Enable GC debug to diagnostics GC issue, don't enable it in release build!")]
+        [Tooltip("开启 GC 诊断：记录分配点并隔离回收对象，用于排查 use-after-free / 泄漏；开销大，正式包必须关闭（对应 -DLEANCLR_GC_DEBUG=1）。")]
         public bool enableGCDebug;
     }
 
     [Serializable]
     public class HotUpdateSettings
     {
-        [Tooltip("Hot-update assemblies excluded from the player build; load them at runtime instead.")]
+        [Tooltip("常规热更程序集短名列表：直接从 Player 构建程序集列表剔除、不参与 AOT，运行时再加载。注意：不是 DHE 热更模块；DHE 基线模块请配置在 Lazy Loaded Assembly Names。不能与 Lazy Loaded Assembly Names 重名。")]
         public string[] hotUpdateAssemblyNames;
     }
 
     public class Settings : ScriptableObject
     {
-        [Tooltip("Enable LeanCLR")]
+        [Tooltip("开启 LeanCLR 集成（关闭后不替换 IL2CPP，也不注入任何 AOT / GC 编译配置）")]
         public bool enable = true;
 
-        [Tooltip("LeanAOT Settings")]
+        [Tooltip("Lean AOT 设置")]
         public LeanAOTSettings leanAOTSettings;
 
-        [Tooltip("Hot Update Settings")]
+        [Tooltip("热更新设置")]
         public HotUpdateSettings hotUpdateSettings;
 
-        [Tooltip("GC Settings")]
+        [Tooltip("GC 设置")]
         public GCSettings gcSettings;
 
         private static Settings s_Instance;

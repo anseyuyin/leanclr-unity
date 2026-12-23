@@ -29,6 +29,7 @@
 | 概念辨析（AOT / 延迟加载 / 热更新） | [概念辨析](https://doc.leanclr.com/docs/ecosystem/unity/concepts) |
 | 构建与 CompileDll | [构建](https://doc.leanclr.com/docs/ecosystem/unity/build) |
 | 代码热更新 | [热更新](https://doc.leanclr.com/docs/ecosystem/unity/hot-update) |
+| DHE 差分混合执行使用指南 | [Docs~/dhe-guide.md](Docs~/dhe-guide.md) |
 | 运行时与 AOT | [LeanCLR 文档首页](https://doc.leanclr.com/docs/intro/) |
 
 ## 快速开始
