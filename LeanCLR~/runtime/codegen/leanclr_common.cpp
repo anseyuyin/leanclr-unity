@@ -240,7 +240,7 @@ void resolve_generic_metadata_tokens(metadata::RtModuleDef* mod, const uint32_t*
 
 const metadata::RtTypeSig* resolve_aot_type_desc(metadata::RtModuleDef* mod, const metadata::RtAotTypeDesc* desc)
 {
-    if (mod == nullptr || desc == nullptr)
+    if (mod == nullptr || desc == nullptr || mod->get_class_count() == 0)
     {
         return nullptr;
     }
@@ -248,7 +248,9 @@ const metadata::RtTypeSig* resolve_aot_type_desc(metadata::RtModuleDef* mod, con
     if (desc->module_name != nullptr)
     {
         metadata::RtModuleDef* found = metadata::RtModuleDef::find_module(desc->module_name);
-        if (found == nullptr)
+        // A lazy-loaded assembly that has not been loaded yet is represented by a placeholder
+        // module without metadata tables; it cannot resolve type descriptors yet.
+        if (found == nullptr || found->get_class_count() == 0)
         {
             return nullptr;
         }

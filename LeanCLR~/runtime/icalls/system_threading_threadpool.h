@@ -18,6 +18,12 @@ class SystemThreadingThreadPool
     static RtResultVoid get_min_threads_native(int32_t* worker_threads, int32_t* completion_port_threads) noexcept;
     static RtResultVoid get_max_threads_native(int32_t* worker_threads, int32_t* completion_port_threads) noexcept;
     static RtResultVoid get_available_threads_native(int32_t* worker_threads, int32_t* completion_port_threads) noexcept;
+    static RtResultVoid initialize_vmtp(bool* enable_worker_tracking) noexcept;
+    static RtResult<bool> request_worker_thread() noexcept;
+    static RtResult<bool> notify_work_item_complete() noexcept;
+    static RtResultVoid notify_work_item_progress_native() noexcept;
+    static RtResultVoid notify_work_item_queued() noexcept;
+    static RtResultVoid report_thread_status(bool is_working) noexcept;
 };
 
 } // namespace icalls

@@ -1,6 +1,15 @@
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
+#include <vector>
+#include <atomic>
+#include <ctime>
+#include <pthread.h>
+#if defined(__linux__)
+#include <unistd.h>
+#include <sys/syscall.h>
+#endif
 #include "machine_state.h"
 
 #include "alloc/general_allocation.h"
@@ -17,9 +26,165 @@ namespace leanclr
 namespace interp
 {
 
+static void visit_machine_state_roots(gc::GcVisitObjectRoot visit, void* userdata);
+
+static std::mutex s_execution_mutex;
+static std::atomic<int32_t> s_release_scope_count{0};
+static std::mutex s_machine_states_mutex;
+static std::vector<MachineState*> s_machine_states;
+struct ThreadContext
+{
+    MachineState state;
+};
+
+struct ThreadContextKeyInit
+{
+    pthread_key_t key;
+    ThreadContextKeyInit()
+    {
+        pthread_key_create(&key, nullptr);
+    }
+};
+static ThreadContextKeyInit s_thread_ctx_key_init;
+
+#if LEANCLR_MACHINE_STATE_INLINE_FASTPATH
+std::atomic<void*> g_primary_thread_tp{nullptr};
+MachineState* g_primary_machine_state = nullptr;
+#endif
+
+static ThreadContext* create_thread_context()
+{
+    auto* ctx = new ThreadContext();
+    ctx->state.ensure_stacks();
+    {
+        std::lock_guard<std::mutex> lock(s_machine_states_mutex);
+        s_machine_states.push_back(&ctx->state);
+    }
+    pthread_setspecific(s_thread_ctx_key_init.key, ctx);
+    static std::once_flag roots_once;
+    std::call_once(roots_once, []() { gc::GcRoots::register_visit_object_roots(visit_machine_state_roots); });
+    return ctx;
+}
+
+static inline ThreadContext* get_thread_context()
+{
+#if LEANCLR_MACHINE_STATE_INLINE_FASTPATH
+    void* tp = leanclr_inline_read_thread_pointer();
+    if (__builtin_expect(g_primary_thread_tp.load(std::memory_order_acquire) == tp, 1))
+    {
+        return reinterpret_cast<ThreadContext*>(g_primary_machine_state);
+    }
+#endif
+    void* p = pthread_getspecific(s_thread_ctx_key_init.key);
+    if (__builtin_expect(p != nullptr, 1))
+    {
+        return static_cast<ThreadContext*>(p);
+    }
+    return create_thread_context();
+}
+
+MachineState& MachineState::get_global_machine_state_slow()
+{
+    return get_thread_context()->state;
+}
+
+void MachineState::ensure_stacks()
+{
+    if (_eval_stack_base == nullptr)
+    {
+        size_t default_size = vm::Settings::get_default_eval_stack_object_count();
+        _eval_stack_base = alloc::GeneralAllocation::calloc_any<RtStackObject>(default_size);
+        assert(_eval_stack_base != nullptr);
+        _eval_stack_size = static_cast<uint32_t>(default_size);
+    }
+    if (_frame_stack_base == nullptr)
+    {
+        size_t default_frame_size = vm::Settings::get_default_frame_stack_size();
+        _frame_stack_base = static_cast<InterpFrame*>(alloc::GeneralAllocation::malloc_zeroed(sizeof(InterpFrame) * default_frame_size));
+        assert(_frame_stack_base != nullptr);
+        _frame_stack_size = static_cast<uint32_t>(default_frame_size);
+    }
+}
+
+void MachineState::acquire_execution_mutex_slow() noexcept
+{
+    s_execution_mutex.lock();
+}
+
+void MachineState::release_execution_mutex_slow() noexcept
+{
+    s_execution_mutex.unlock();
+}
+
+void MachineState::lock_execution() noexcept
+{
+    MachineState& ms = get_global_machine_state();
+    if (ms._exec_depth == 0)
+    {
+        s_execution_mutex.lock();
+    }
+    ms._exec_depth++;
+}
+
+void MachineState::unlock_execution() noexcept
+{
+    MachineState& ms = get_global_machine_state();
+    ms._exec_depth--;
+    if (ms._exec_depth == 0)
+    {
+        s_execution_mutex.unlock();
+    }
+}
+
+MachineState::ExecutionGuard::ExecutionGuard() noexcept
+{
+    lock_execution();
+}
+
+MachineState::ExecutionGuard::~ExecutionGuard() noexcept
+{
+    unlock_execution();
+}
+
+MachineState::ExecutionReleaseScope::ExecutionReleaseScope() noexcept : _saved_depth(get_global_machine_state()._exec_depth)
+{
+    if (_saved_depth > 0)
+    {
+        MachineState& ms = get_global_machine_state();
+        ms._exec_depth = 0;
+        s_release_scope_count.fetch_add(1, std::memory_order_relaxed);
+        s_execution_mutex.unlock();
+    }
+}
+
+MachineState::ExecutionReleaseScope::~ExecutionReleaseScope() noexcept
+{
+    if (_saved_depth > 0)
+    {
+        MachineState& ms = get_global_machine_state();
+        s_execution_mutex.lock();
+        s_release_scope_count.fetch_sub(1, std::memory_order_relaxed);
+        ms._exec_depth = _saved_depth;
+    }
+}
+
+bool machine_state_has_active_release_scope() noexcept
+{
+    return s_release_scope_count.load(std::memory_order_relaxed) != 0;
+}
+
+bool MachineState::has_active_release_scope() noexcept
+{
+    return machine_state_has_active_release_scope();
+}
+
 static void visit_machine_state_roots(gc::GcVisitObjectRoot visit, void* userdata)
 {
-    MachineState::get_global_machine_state().visit_roots(visit, userdata);
+    std::lock_guard<std::mutex> lock(s_machine_states_mutex);
+    for (MachineState* ms : s_machine_states)
+    {
+        ms->visit_roots(visit, userdata);
+    }
 }
 
 static void visit_object_if_valid(vm::RtObject* obj, gc::GcVisitObjectRoot visit, void* userdata)
@@ -148,32 +313,19 @@ static void visit_stack_object_roots(RtStackObject* scan_begin, RtStackObject* s
 
 void MachineState::initialize()
 {
-    MachineState& ms = get_global_machine_state();
-    if (ms._eval_stack_base == nullptr)
+    ThreadContext* ctx = get_thread_context();
+#if LEANCLR_MACHINE_STATE_INLINE_FASTPATH
+    void* tp = leanclr_inline_read_thread_pointer();
+    void* expected = nullptr;
+    if (g_primary_thread_tp.compare_exchange_strong(expected, tp, std::memory_order_release, std::memory_order_relaxed))
     {
-        size_t default_size = vm::Settings::get_default_eval_stack_object_count();
-        ms._eval_stack_base = alloc::GeneralAllocation::calloc_any<RtStackObject>(default_size);
-        assert(ms._eval_stack_base != nullptr);
-        ms._eval_stack_size = static_cast<uint32_t>(default_size);
+        g_primary_machine_state = &ctx->state;
     }
-
-    if (ms._frame_stack_base == nullptr)
-    {
-        size_t default_frame_size = vm::Settings::get_default_frame_stack_size();
-        ms._frame_stack_base = static_cast<InterpFrame*>(alloc::GeneralAllocation::malloc_zeroed(sizeof(InterpFrame) * default_frame_size));
-        assert(ms._frame_stack_base != nullptr);
-        ms._frame_stack_size = static_cast<uint32_t>(default_frame_size);
-    }
-
+#endif
+    MachineState& ms = ctx->state;
+    ms.ensure_stacks();
     ms._eval_stack_top = 0;
     ms._frame_stack_top = 0;
-
-    static bool roots_registered = false;
-    if (!roots_registered)
-    {
-        gc::GcRoots::register_visit_object_roots(visit_machine_state_roots);
-        roots_registered = true;
-    }
 }
 
 void MachineState::visit_roots(gc::GcVisitObjectRoot visit, void* userdata) const
@@ -337,40 +489,6 @@ InterpFrame* MachineState::leave_frame(const MachineStateSavePoint& sp, InterpFr
     _frame_stack_top = index;
     _eval_stack_top = frame->old_eval_stack_top;
     return frame - 1;
-}
-
-uint32_t MachineState::enter_frame_from_icall_or_intrinsic(const metadata::RtMethodInfo* method, RtStackObject* eval_stack_base,
-                                                           uint32_t eval_stack_size, InterpFrameRootScanMode root_scan_mode)
-{
-#if LEANCLR_ENABLE_FRAME_TRACE
-    std::printf("enter_frame_from_icall_or_intrinsic: token:0x%0x method:%s.%s::%s\n", method->token, method->parent->namespaze, method->parent->name,
-                method->name);
-#endif
-    const uint32_t old_frame_top = _frame_stack_top;
-    if (_frame_stack_top < _frame_stack_size)
-    {
-        InterpFrame* frame = _frame_stack_base + _frame_stack_top;
-        _frame_stack_top += 1;
-        frame->method = method;
-        frame->eval_stack_base = eval_stack_base;
-        frame->eval_stack_size = eval_stack_size;
-        frame->root_scan_mode = root_scan_mode;
-        frame->old_eval_stack_top = get_eval_stack_top();
-        frame->ip = nullptr;
-    }
-    return old_frame_top;
-}
-
-void MachineState::leave_frame_from_icall_or_intrinsic(uint32_t old_frame_top)
-{
-#if LEANCLR_ENABLE_FRAME_TRACE
-    if (old_frame_top < _frame_stack_top)
-    {
-        InterpFrame* frame = _frame_stack_base + old_frame_top;
-        std::printf("exit_frame_from_icall_or_intrinsic: token:0x%0x\n", frame->method->token);
-    }
-#endif
-    _frame_stack_top = old_frame_top;
 }
 
 } // namespace interp

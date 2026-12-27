@@ -79,8 +79,34 @@ const RtMethodInfo* Method::get_vtable_method(const RtClass* klass, size_t metho
     return data->method;
 }
 
+namespace
+{
+struct InterfaceInvokeCacheSlot
+{
+    const RtClass* klass;
+    const RtClass* interface_klass;
+    size_t slot;
+    const RtVirtualInvokeData* data;
+};
+constexpr size_t kInterfaceInvokeCacheSize = 512;
+InterfaceInvokeCacheSlot s_interfaceInvokeCache[kInterfaceInvokeCacheSize];
+
+inline size_t interface_invoke_cache_index(const RtClass* klass, const RtClass* interface_klass, size_t slot)
+{
+    uintptr_t h = (reinterpret_cast<uintptr_t>(klass) >> 5) ^ (reinterpret_cast<uintptr_t>(interface_klass) >> 3) ^ (slot * 0x9e3779b9ULL);
+    h ^= h >> 11;
+    return static_cast<size_t>(h & (kInterfaceInvokeCacheSize - 1));
+}
+} // namespace
+
 RtResult<const RtVirtualInvokeData*> Method::get_interface_method_invoke_data(const RtClass* klass, const RtClass* interface_klass, size_t slot)
 {
+    size_t cache_index = interface_invoke_cache_index(klass, interface_klass, slot);
+    InterfaceInvokeCacheSlot& cache_slot = s_interfaceInvokeCache[cache_index];
+    if (cache_slot.klass == klass && cache_slot.interface_klass == interface_klass && cache_slot.slot == slot)
+    {
+        RET_OK(cache_slot.data);
+    }
     const RtInterfaceOffset* offsets = klass->interface_vtable_offsets;
 
     if (Class::is_generic_inst(interface_klass))
@@ -102,7 +128,12 @@ RtResult<const RtVirtualInvokeData*> Method::get_interface_method_invoke_data(co
                 continue;
             }
             size_t vtable_index = static_cast<size_t>(off.offset) + slot;
-            RET_OK(klass->vtable + vtable_index);
+            const RtVirtualInvokeData* result = klass->vtable + vtable_index;
+            cache_slot.klass = klass;
+            cache_slot.interface_klass = interface_klass;
+            cache_slot.slot = slot;
+            cache_slot.data = result;
+            RET_OK(result);
         }
     }
 
@@ -112,7 +143,12 @@ RtResult<const RtVirtualInvokeData*> Method::get_interface_method_invoke_data(co
         if (off.interface == interface_klass)
         {
             size_t vtable_index = static_cast<size_t>(off.offset) + slot;
-            RET_OK(klass->vtable + vtable_index);
+            const RtVirtualInvokeData* result = klass->vtable + vtable_index;
+            cache_slot.klass = klass;
+            cache_slot.interface_klass = interface_klass;
+            cache_slot.slot = slot;
+            cache_slot.data = result;
+            RET_OK(result);
         }
     }
     RET_ERR(RtErr::MethodAccess);
@@ -124,12 +160,38 @@ RtResult<const RtMethodInfo*> Method::get_virtual_method_impl(RtObject* obj, con
     return get_virtual_method_impl_on_klass(klass, virtual_method);
 }
 
+namespace
+{
+struct VirtualDispatchCacheSlot
+{
+    const RtClass* klass;
+    const RtMethodInfo* virtual_method;
+    const RtMethodInfo* impl_method;
+};
+constexpr size_t kVirtualDispatchCacheSize = 512;
+VirtualDispatchCacheSlot s_virtualDispatchCache[kVirtualDispatchCacheSize];
+
+inline size_t virtual_dispatch_cache_index(const RtClass* klass, const RtMethodInfo* virtual_method)
+{
+    uintptr_t h = (reinterpret_cast<uintptr_t>(klass) >> 5) ^ (reinterpret_cast<uintptr_t>(virtual_method) >> 4);
+    h ^= h >> 11;
+    return static_cast<size_t>(h & (kVirtualDispatchCacheSize - 1));
+}
+} // namespace
+
 RtResult<const RtMethodInfo*> Method::get_virtual_method_impl_on_klass(const RtClass* klass, const RtMethodInfo* virtual_method)
 {
     const RtClass* declaring_klass = virtual_method->parent;
     if (declaring_klass == klass || !is_virtual(virtual_method))
     {
         RET_OK(virtual_method);
+    }
+
+    size_t cache_index = virtual_dispatch_cache_index(klass, virtual_method);
+    VirtualDispatchCacheSlot& cache_slot = s_virtualDispatchCache[cache_index];
+    if (cache_slot.klass == klass && cache_slot.virtual_method == virtual_method)
+    {
+        RET_OK(cache_slot.impl_method);
     }
 
     size_t slot = virtual_method->slot;
@@ -152,14 +214,26 @@ RtResult<const RtMethodInfo*> Method::get_virtual_method_impl_on_klass(const RtC
             const metadata::RtGenericInst* class_inst = actual_generic_method->generic_context.class_inst;
             DECLARING_AND_UNWRAP_OR_RET_ERR_ON_FAIL(const metadata::RtMethodInfo*, method_def_base,
                                                     get_method_by_method_def_gid(actual_generic_method->base_method_gid));
-            return GenericMethod::get_method(method_def_base, class_inst, method_inst);
+            DECLARING_AND_UNWRAP_OR_RET_ERR_ON_FAIL(const metadata::RtMethodInfo*, result,
+                                                    GenericMethod::get_method(method_def_base, class_inst, method_inst));
+            cache_slot.klass = klass;
+            cache_slot.virtual_method = virtual_method;
+            cache_slot.impl_method = result;
+            RET_OK(result);
         }
         else
         {
-            return GenericMethod::get_method(actual_method, nullptr, method_inst);
+            DECLARING_AND_UNWRAP_OR_RET_ERR_ON_FAIL(const metadata::RtMethodInfo*, result, GenericMethod::get_method(actual_method, nullptr, method_inst));
+            cache_slot.klass = klass;
+            cache_slot.virtual_method = virtual_method;
+            cache_slot.impl_method = result;
+            RET_OK(result);
         }
     }
 
+    cache_slot.klass = klass;
+    cache_slot.virtual_method = virtual_method;
+    cache_slot.impl_method = actual_method;
     RET_OK(actual_method);
 }
 

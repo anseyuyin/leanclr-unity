@@ -4,6 +4,10 @@
 #include "metadata/metadata_name.h"
 
 #include <clocale>
+#include <cstring>
+
+#include "icalls/system_ioselector.h"
+#include "interp/machine_state.h"
 
 #if IL2CPP_API_DYNAMIC_NO_DLSYM
 typedef utils::HashMap<const char*, void*, utils::CStrHasher, utils::CStrCompare> SymbolTable;
@@ -114,8 +118,65 @@ const Il2CppImage* il2cpp_get_corlib()
 
 // -- internal calls -------------------------------------------------------
 
+namespace
+{
+Il2CppMethodPointer il2cpp_api_engine_get_delta_time = nullptr;
+Il2CppMethodPointer il2cpp_api_engine_get_unscaled_delta_time = nullptr;
+
+bool il2cpp_api_name_matches(const char* name, const char* expected)
+{
+    if (name == nullptr || expected == nullptr)
+    {
+        return false;
+    }
+    const size_t expected_len = std::strlen(expected);
+    if (std::strncmp(name, expected, expected_len) != 0)
+    {
+        return false;
+    }
+    char tail = name[expected_len];
+    return tail == '\0' || tail == '(';
+}
+
+float leanclr_engine_delta_time_hook()
+{
+    leanclr::icalls::SystemIOSelector::pump_frame();
+    if (il2cpp_api_engine_get_delta_time != nullptr)
+    {
+        return reinterpret_cast<float (*)()>(il2cpp_api_engine_get_delta_time)();
+    }
+    return 0.0f;
+}
+
+float leanclr_engine_unscaled_delta_time_hook()
+{
+    leanclr::icalls::SystemIOSelector::pump_frame();
+    if (il2cpp_api_engine_get_unscaled_delta_time != nullptr)
+    {
+        return reinterpret_cast<float (*)()>(il2cpp_api_engine_get_unscaled_delta_time)();
+    }
+    return 0.0f;
+}
+
+} // namespace
+
 void il2cpp_add_internal_call(const char* name, Il2CppMethodPointer method)
 {
+    if (name != nullptr && method != nullptr)
+    {
+        if (il2cpp_api_name_matches(name, "UnityEngine.Time::get_deltaTime") &&
+            method != reinterpret_cast<Il2CppMethodPointer>(&leanclr_engine_delta_time_hook))
+        {
+            il2cpp_api_engine_get_delta_time = method;
+            method = reinterpret_cast<Il2CppMethodPointer>(&leanclr_engine_delta_time_hook);
+        }
+        else if (il2cpp_api_name_matches(name, "UnityEngine.Time::get_unscaledDeltaTime") &&
+                 method != reinterpret_cast<Il2CppMethodPointer>(&leanclr_engine_unscaled_delta_time_hook))
+        {
+            il2cpp_api_engine_get_unscaled_delta_time = method;
+            method = reinterpret_cast<Il2CppMethodPointer>(&leanclr_engine_unscaled_delta_time_hook);
+        }
+    }
     vm::InternalCalls::register_lite_internal_call(name, method);
 }
 
@@ -929,11 +990,13 @@ bool il2cpp_field_is_literal(FieldInfo* field)
 
 void il2cpp_gc_collect(int maxGenerations)
 {
+    interp::MachineState::ExecutionGuard guard;
     vm::GC::collect(static_cast<int32_t>(maxGenerations));
 }
 
 int32_t il2cpp_gc_collect_a_little()
 {
+    interp::MachineState::ExecutionGuard guard;
     return vm::GC::collect_a_little();
 }
 

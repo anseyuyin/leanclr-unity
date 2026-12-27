@@ -256,6 +256,11 @@ struct ScopeBufferGuard
             RET_OK(ArgsAndRetBuffers(args_buffer, ret_buffer));
         }
 
+        if (params == nullptr)
+        {
+            RET_ERR(RtErr::ArgumentNull);
+        }
+
         for (size_t i = 0; i < method_param_count; ++i)
         {
             const metadata::RtTypeSig* param_type_sig = method->parameters[i];

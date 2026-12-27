@@ -71,6 +71,10 @@
 #include "system_mathf.h"
 #include "system_io_path.h"
 #include "system_io_monoio.h"
+#include "system_ioselector.h"
+#include "system_net_dns.h"
+#include "mono_unity_unitytls.h"
+#include "system_net_sockets_socket.h"
 #include "system_console_windowsconsole.h"
 #include "system_consoleriver.h"
 #include "system_windowsconsoledriver.h"
@@ -164,6 +168,11 @@ void InternalCallStubs::get_internal_call_entries(utils::Vector<vm::InternalCall
     Append(entries, SystemMathF::get_internal_call_entries());
     Append(entries, SystemIOPath::get_internal_call_entries());
     Append(entries, SystemIOMonoIO::get_internal_call_entries());
+    Append(entries, SystemIOSelector::get_internal_call_entries());
+    Append(entries, SystemNetDns::get_internal_call_entries());
+    Append(entries, SystemNetSocketsSocket::get_internal_call_entries());
+    Append(entries, SystemNetSocketsSocketException::get_internal_call_entries());
+    Append(entries, MonoUnityUnityTls::get_internal_call_entries());
     Append(entries, SystemTextEncodingHelper::get_internal_call_entries());
     Append(entries, SystemTextNormalization::get_internal_call_entries());
     Append(entries, SystemSecurityCryptographyRNGCryptoServiceProvider::get_internal_call_entries());

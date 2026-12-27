@@ -1,4 +1,5 @@
 #include "monitor.h"
+#include "icalls/system_ioselector.h"
 #include "utils/hashmap.h"
 
 namespace leanclr
@@ -48,7 +49,14 @@ void Monitor::monitor_pulse_all(RtObject* obj)
 
 bool Monitor::monitor_wait(RtObject* obj, int32_t milliseconds_timeout)
 {
-    // FIXME
+    // Single-threaded cooperative model: wait as a pump so pending Socket/IOSelector jobs and
+    // ThreadPool work items can make progress while managed code blocks (e.g. Task.Wait).
+    int32_t wait_ms = milliseconds_timeout;
+    if (wait_ms < 0 || wait_ms > 10)
+    {
+        wait_ms = 10;
+    }
+    icalls::SystemIOSelector::pump(wait_ms);
     auto it = g_monitor_count.find(obj);
     return it != g_monitor_count.end();
 }

@@ -89,6 +89,10 @@ void GcFinalizer::run_pending_finalizers()
         assert (vm::Class::has_finalizer(obj->klass));
 
         const metadata::RtMethodInfo* finalizer = vm::Class::get_finalizer(obj->klass);
+        if (finalizer == nullptr || !vm::Method::is_instance(finalizer) || vm::Method::get_param_count_exclude_this(finalizer) != 0)
+        {
+            continue;
+        }
         auto ret = vm::Runtime::invoke_object_arguments_with_run_cctor(finalizer, obj, nullptr, 0);
         if (ret.is_err())
         {

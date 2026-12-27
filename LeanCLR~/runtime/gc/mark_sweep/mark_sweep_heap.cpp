@@ -3,6 +3,7 @@
 #if LEANCLR_GC_MARK_SWEEP
 
 #include <cstring>
+#include <mutex>
 
 #include "alloc/general_allocation.h"
 #include "gc/gc_config.h"
@@ -20,6 +21,11 @@
 
 namespace leanclr
 {
+namespace interp
+{
+bool machine_state_has_active_release_scope() noexcept;
+} // namespace interp
+
 namespace gc
 {
 
@@ -40,6 +46,7 @@ static SizeClassPool* s_size_class_pools[kSizeClassPoolCount] = {};
 constexpr size_t kMaxSmallObejctSize = s_size_class_pool_infos[kSizeClassPoolInfoCount - 1].max_size;
 static SizeClassPool* s_map_div8_size_to_pool[kMaxSmallObejctSize / 8] = {};
 static utils::HashSet<void*> s_big_object_arenas;
+static std::recursive_mutex s_heap_mutex;
 
 // constexpr size_t kMinSmallHeapBlockSize = 8;
 // constexpr size_t kMaxSmallHeapBlockSize = 256;
@@ -157,8 +164,15 @@ void MarkSweepHeap::initialize(const Config& config)
 
 void MarkSweepHeap::collect()
 {
+    std::lock_guard<std::recursive_mutex> lock(s_heap_mutex);
     if (s_gc_mode == GCMode::DISABLED)
     {
+        return;
+    }
+    if (interp::machine_state_has_active_release_scope())
+    {
+        // Another thread is parked inside native code without holding the execution lock;
+        // its native locals are not visible to root scanning, so defer collection.
         return;
     }
     GcPressure::on_collect();
@@ -221,6 +235,7 @@ void MarkSweepHeap::set_gc_mode(GCMode mode)
 
 vm::RtObject* allocate_object_impl(const metadata::RtClass* klass, size_t size, const GcAllocSite* site)
 {
+    std::lock_guard<std::recursive_mutex> lock(s_heap_mutex);
     assert(size >= sizeof(vm::RtObject));
     size_t aligned_size = utils::MemOp::align_up(size, GC_ALIGN);
     vm::RtObject* obj;
@@ -257,6 +272,7 @@ vm::RtObject* allocate_object_impl(const metadata::RtClass* klass, size_t size, 
 
 bool MarkSweepHeap::is_allocated_object(const vm::RtObject* obj)
 {
+    std::lock_guard<std::recursive_mutex> lock(s_heap_mutex);
     if (obj == nullptr || (reinterpret_cast<uintptr_t>(obj) % GC_ALIGN) != 0)
     {
         return false;

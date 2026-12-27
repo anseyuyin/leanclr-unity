@@ -6,6 +6,7 @@
 #include "appdomain.h"
 #include "alloc/general_allocation.h"
 #include "gc/gc_roots.h"
+#include "icalls/system_ioselector.h"
 
 namespace leanclr
 {
@@ -131,7 +132,18 @@ RtResultVoid Thread::free_internal_thread(vm::RtInternalThread* this_thread)
 
 void Thread::sleep(int32_t milliseconds)
 {
-    // No-op for wasm
+    if (milliseconds <= 0)
+    {
+        icalls::SystemIOSelector::pump(0);
+        return;
+    }
+    int32_t remaining = milliseconds > 1000 ? 1000 : milliseconds;
+    while (remaining > 0)
+    {
+        int32_t slice = remaining > 5 ? 5 : remaining;
+        icalls::SystemIOSelector::pump(slice);
+        remaining -= slice;
+    }
 }
 
 bool Thread::yield_internal()

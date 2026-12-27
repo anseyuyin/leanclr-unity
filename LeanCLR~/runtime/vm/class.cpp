@@ -1839,6 +1839,13 @@ static RtResultVoid setup_methodimpl_vtable(metadata::RtClass* klass, const meta
             if (entry.method != declaration_method)
                 RET_ASSERT_ERR(RtErr::BadImageFormat);
             entry.method_impl = body_method;
+            if (!Class::is_interface(declaration_klass) && !Class::is_interface(method_impl_declaring_klass))
+            {
+                // Explicit override (.override in IL / MethodImpl row) maps the body method to the
+                // declaration's vtable slot; keep the method's own slot in sync so virtual dispatch
+                // through the body method resolves to the same slot on derived classes.
+                const_cast<metadata::RtMethodInfo*>(body_method)->slot = static_cast<uint16_t>(slot);
+            }
         }
     }
     RET_VOID_OK();
@@ -1993,6 +2000,7 @@ RtResultVoid Class::setup_vtable_typedef(metadata::RtClass* klass)
                 size_t match_slot = to_match_method->slot;
                 if (initialized_vtable_index_set.find(match_slot) != initialized_vtable_index_set.end())
                 {
+                    const_cast<metadata::RtMethodInfo*>(vmethod)->slot = static_cast<uint16_t>(match_slot);
                     find_impl = true;
                     break;
                 }
@@ -2481,19 +2489,53 @@ bool Class::is_assignable_from_generic_parameter_convariant0(const metadata::RtC
     return true;
 }
 
+namespace
+{
+struct CovariantCheckCacheSlot
+{
+    const metadata::RtClass* from_class;
+    const metadata::RtClass* to_class;
+    uint8_t implemented_in_array;
+    uint8_t assignable;
+};
+constexpr size_t kCovariantCheckCacheSize = 512;
+CovariantCheckCacheSlot s_covariantCheckCache[kCovariantCheckCacheSize];
+
+inline size_t covariant_check_cache_index(const metadata::RtClass* from_class, const metadata::RtClass* to_class, bool implemented_in_array)
+{
+    uintptr_t h = (reinterpret_cast<uintptr_t>(from_class) >> 5) ^ (reinterpret_cast<uintptr_t>(to_class) >> 3) ^ (implemented_in_array ? 0x9e3779b9ULL : 0);
+    h ^= h >> 11;
+    return static_cast<size_t>(h & (kCovariantCheckCacheSize - 1));
+}
+} // namespace
+
 bool Class::is_assignable_from_generic_parameter_convariant(const metadata::RtClass* from_class, const metadata::RtClass* to_class,
                                                             const metadata::RtClass* implement_class)
 {
     bool implemented_in_array = is_array_or_szarray(implement_class) || implement_class->declaring_class == get_corlib_types().cls_array;
+    size_t cache_index = covariant_check_cache_index(from_class, to_class, implemented_in_array);
+    CovariantCheckCacheSlot& slot = s_covariantCheckCache[cache_index];
+    if (slot.from_class == from_class && slot.to_class == to_class && slot.implemented_in_array == (implemented_in_array ? 1 : 0))
+    {
+        return slot.assignable != 0;
+    }
     auto cachePair = ClassPair{from_class, to_class, implemented_in_array, false};
     auto it = g_genericParameterCovariantCheckCache.find(cachePair);
+    bool assignable;
     if (it != g_genericParameterCovariantCheckCache.end())
     {
-        return it->assignable;
+        assignable = it->assignable;
     }
-    bool assignable = is_assignable_from_generic_parameter_convariant0(from_class, to_class, implemented_in_array);
-    cachePair.assignable = assignable;
-    g_genericParameterCovariantCheckCache.insert(cachePair);
+    else
+    {
+        assignable = is_assignable_from_generic_parameter_convariant0(from_class, to_class, implemented_in_array);
+        cachePair.assignable = assignable;
+        g_genericParameterCovariantCheckCache.insert(cachePair);
+    }
+    slot.from_class = from_class;
+    slot.to_class = to_class;
+    slot.implemented_in_array = implemented_in_array ? 1 : 0;
+    slot.assignable = assignable ? 1 : 0;
     return assignable;
 }
 

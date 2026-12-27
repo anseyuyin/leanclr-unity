@@ -1,5 +1,7 @@
 #include "marshal.h"
 
+#include <cstring>
+
 #include "alloc/general_allocation.h"
 #include "rt_string.h"
 #include "rt_array.h"
@@ -142,17 +144,92 @@ void Marshal::free_array(void* ptr)
 
 static RtResultVoid structure_to_ptr_impl(vm::RtObject* obj, void* ptr)
 {
-    RETURN_NOT_IMPLEMENTED_ERROR();
+    if (obj == nullptr)
+    {
+        RET_ERR(RtErr::NullReference);
+    }
+    if (ptr == nullptr)
+    {
+        RET_ERR(RtErr::ArgumentNull);
+    }
+    metadata::RtClass* klass = const_cast<metadata::RtClass*>(obj->klass);
+    RET_ERR_ON_FAIL(Class::initialize_all(klass));
+    const metadata::RtClass* delegate_class = Class::get_corlib_types().cls_delegate;
+    for (uint32_t i = 0; i < klass->field_count; ++i)
+    {
+        const metadata::RtFieldInfo* field = &klass->fields[i];
+        if (field == nullptr || !Field::is_instance(field))
+        {
+            continue;
+        }
+        DECLARING_AND_UNWRAP_OR_RET_ERR_ON_FAIL(metadata::RtClass*, field_klass, Class::get_class_from_typesig(field->type_sig));
+        uint8_t* dst = static_cast<uint8_t*>(ptr) + field->offset;
+        if (Class::is_value_type(field_klass))
+        {
+            size_t size = Class::get_instance_size_without_object_header(field_klass);
+            const uint8_t* src = reinterpret_cast<const uint8_t*>(obj) + Field::get_field_offset_includes_object_header_for_all_type(field);
+            std::memcpy(dst, src, size);
+        }
+        else if (Class::is_assignable_from(field_klass, delegate_class))
+        {
+            RtObject* field_obj = *reinterpret_cast<RtObject**>(reinterpret_cast<uint8_t*>(obj) +
+                                                                 Field::get_field_offset_includes_object_header_for_all_type(field));
+            RtDelegate* del = reinterpret_cast<RtDelegate*>(field_obj);
+            DECLARING_AND_UNWRAP_OR_RET_ERR_ON_FAIL(metadata::RtNativeMethodPointer, fn, Marshal::get_function_pointer_for_delegate(del));
+            std::memcpy(dst, &fn, sizeof(fn));
+        }
+        else
+        {
+            RET_ERR(RtErr::NotSupported);
+        }
+    }
+    RET_VOID_OK();
 }
 
 static RtResultVoid ptr_to_structure_impl(void* ptr, vm::RtObject* obj)
 {
-    RETURN_NOT_IMPLEMENTED_ERROR();
+    if (ptr == nullptr || obj == nullptr)
+    {
+        RET_ERR(RtErr::ArgumentNull);
+    }
+    metadata::RtClass* klass = const_cast<metadata::RtClass*>(obj->klass);
+    RET_ERR_ON_FAIL(Class::initialize_all(klass));
+    const metadata::RtClass* delegate_class = Class::get_corlib_types().cls_delegate;
+    for (uint32_t i = 0; i < klass->field_count; ++i)
+    {
+        const metadata::RtFieldInfo* field = &klass->fields[i];
+        if (field == nullptr || !Field::is_instance(field))
+        {
+            continue;
+        }
+        DECLARING_AND_UNWRAP_OR_RET_ERR_ON_FAIL(metadata::RtClass*, field_klass, Class::get_class_from_typesig(field->type_sig));
+        const uint8_t* src = static_cast<const uint8_t*>(ptr) + field->offset;
+        uint8_t* dst = reinterpret_cast<uint8_t*>(obj) + Field::get_field_offset_includes_object_header_for_all_type(field);
+        if (Class::is_value_type(field_klass))
+        {
+            size_t size = Class::get_instance_size_without_object_header(field_klass);
+            std::memcpy(dst, src, size);
+        }
+        else if (Class::is_assignable_from(field_klass, delegate_class))
+        {
+            metadata::RtNativeMethodPointer fn = nullptr;
+            std::memcpy(&fn, src, sizeof(fn));
+            DECLARING_AND_UNWRAP_OR_RET_ERR_ON_FAIL(RtDelegate*, del, Marshal::marshal_function_pointer_to_delegate(fn, field_klass));
+            *reinterpret_cast<RtDelegate**>(dst) = del;
+        }
+        else
+        {
+            RET_ERR(RtErr::NotSupported);
+        }
+    }
+    RET_VOID_OK();
 }
 
 static RtResultVoid destroy_structure_impl(void* ptr, const metadata::RtClass* klass)
 {
-    RETURN_NOT_IMPLEMENTED_ERROR();
+    (void)ptr;
+    (void)klass;
+    RET_VOID_OK();
 }
 
 RtResultVoid Marshal::ptr_to_structure(void* ptr, vm::RtObject* obj)
@@ -163,6 +240,7 @@ RtResultVoid Marshal::ptr_to_structure(void* ptr, vm::RtObject* obj)
 RtResult<vm::RtObject*> Marshal::ptr_to_structure_type(void* ptr, vm::RtReflectionType* ref_type)
 {
     DECLARING_AND_UNWRAP_OR_RET_ERR_ON_FAIL(metadata::RtClass*, klass, Class::get_class_from_typesig(ref_type->type_handle));
+    RET_ERR_ON_FAIL(Class::initialize_all(klass));
     DECLARING_AND_UNWRAP_OR_RET_ERR_ON_FAIL(vm::RtObject*, obj, LEANCLR_NEWOBJ_INTERNAL(klass, "Marshal::ptr_to_structure_type"));
     RET_ERR_ON_FAIL(ptr_to_structure_impl(ptr, obj));
     RET_OK(obj);
@@ -207,7 +285,47 @@ RtResult<intptr_t> Marshal::offset_of(vm::RtReflectionType* ref_type, const char
 
 RtResult<RtDelegate*> Marshal::marshal_function_pointer_to_delegate(metadata::RtNativeMethodPointer ptr, metadata::RtClass* delegate_class)
 {
-    RETURN_NOT_IMPLEMENTED_ERROR();
+    if (ptr == nullptr)
+    {
+        RET_OK(nullptr);
+    }
+    if (delegate_class == nullptr)
+    {
+        RET_ERR(RtErr::ArgumentNull);
+    }
+    RET_ERR_ON_FAIL(Class::initialize_all(delegate_class));
+    const metadata::RtMethodInfo* invoke_method = nullptr;
+    for (uint32_t i = 0; i < delegate_class->method_count; ++i)
+    {
+        const metadata::RtMethodInfo* m = delegate_class->methods[i];
+        if (m != nullptr && m->name != nullptr && std::strcmp(m->name, "Invoke") == 0)
+        {
+            invoke_method = m;
+            break;
+        }
+    }
+    if (invoke_method == nullptr)
+    {
+        RET_ERR(RtErr::TypeLoad);
+    }
+    DECLARING_AND_UNWRAP_OR_RET_ERR_ON_FAIL(RtObject*, obj, LEANCLR_NEWOBJ_INTERNAL(delegate_class, "Marshal::marshal_function_pointer_to_delegate"));
+    RtMulticastDelegate* md = reinterpret_cast<RtMulticastDelegate*>(obj);
+    md->deles = nullptr;
+    RtDelegate& d = md->dele;
+    d._method_ptr = 0;
+    d.invoke_impl = 0;
+    d.target = nullptr;
+    d.method = invoke_method;
+    d._delegate_trampoline = reinterpret_cast<uintptr_t>(ptr);
+    d.extra_arg = 0;
+    d.method_code = 0;
+    d._interp_method = 0;
+    d.interp_invoke_impl = nullptr;
+    d.method_info = nullptr;
+    d.original_method_info = nullptr;
+    d.data = nullptr;
+    d.method_is_virtual = false;
+    RET_OK(&md->dele);
 }
 
 RtResult<metadata::RtNativeMethodPointer> Marshal::get_function_pointer_for_delegate(RtDelegate* delegate)

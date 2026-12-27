@@ -7,6 +7,10 @@
 #include <string>
 #include <vector>
 
+#if defined(__ANDROID__)
+#include <android/log.h>
+#endif
+
 #include "metadata/metadata_name.h"
 #include "utils/hashmap.h"
 #include "utils/string_builder.h"
@@ -57,6 +61,25 @@ bool token_pair_less(const TokenPair& a, const TokenPair& b)
         return a.from < b.from;
     }
     return a.to < b.to;
+}
+
+std::string format_stats_line(const ModuleDiff& diff)
+{
+    char line[512];
+    uint32_t total = diff.aot_bound + diff.interp_bound;
+    double rate = total > 0 ? (100.0 * static_cast<double>(diff.aot_bound) / static_cast<double>(total)) : 0.0;
+    std::snprintf(line, sizeof(line), "dhe-stats: module=%s aot=%u interp=%u rate=%.1f%%", diff.module_name.c_str(), diff.aot_bound,
+                  diff.interp_bound, rate);
+    return line;
+}
+
+void log_dhe_line(const std::string& line)
+{
+#if defined(__ANDROID__)
+    __android_log_print(ANDROID_LOG_INFO, "LCDHE", "%s", line.c_str());
+#else
+    (void)line;
+#endif
 }
 
 uint32_t lookup_sorted(const std::vector<TokenPair>& pairs, uint32_t from)
@@ -223,6 +246,14 @@ RtResultVoid Dhe::load_runtime_diff_text(const char* text, size_t length)
     std::sort(diff.user_string_map.begin(), diff.user_string_map.end(), token_pair_less);
     std::sort(diff.aot_method_map.begin(), diff.aot_method_map.end(), token_pair_less);
     s_module_diffs[diff.module_name] = diff;
+#if defined(__ANDROID__)
+    {
+        char line[256];
+        std::snprintf(line, sizeof(line), "dhe-module: module=%s method_map=%u aot_method_map=%u", diff.module_name.c_str(),
+                      static_cast<unsigned>(diff.method_def_map.size()), static_cast<unsigned>(diff.aot_method_map.size()));
+        log_dhe_line(line);
+    }
+#endif
     RET_VOID_OK();
 }
 
@@ -383,6 +414,20 @@ void Dhe::record_method_bind(const RtMethodInfo* method, bool bound_to_aot)
     std::string line = bound_to_aot ? "dhe-bind: AOT " : "dhe-bind: INTERP ";
     line += sb.get_const_chars();
     it->second.trace.push_back(line);
+
+    // Hot-update method bind decisions are reported on-device once per method. Keep log volume bounded:
+    // always report INTERP bindings (changed methods and their dependencies), and only the first
+    // kMaxAotBindLogPerModule AOT bindings, plus periodic dhe-stats summaries.
+    constexpr uint32_t kMaxAotBindLogPerModule = 128;
+    const uint32_t bind_index = it->second.aot_bound + it->second.interp_bound;
+    if (!bound_to_aot || bind_index <= kMaxAotBindLogPerModule)
+    {
+        log_dhe_line(line);
+    }
+    if (bind_index % 256 == 0)
+    {
+        log_dhe_line(format_stats_line(it->second));
+    }
 }
 
 bool Dhe::is_hot_module_by_name(const char* module_name)
@@ -451,6 +496,18 @@ void Dhe::print_stats()
 {
     std::string text = get_stats_text();
     std::fputs(text.c_str(), stdout);
+#if defined(__ANDROID__)
+    std::vector<std::string> names;
+    for (auto it = s_module_diffs.begin(); it != s_module_diffs.end(); ++it)
+    {
+        names.push_back(it->first);
+    }
+    std::sort(names.begin(), names.end());
+    for (size_t i = 0; i < names.size(); ++i)
+    {
+        log_dhe_line(format_stats_line(s_module_diffs[names[i]]));
+    }
+#endif
 }
 
 void Dhe::reset()

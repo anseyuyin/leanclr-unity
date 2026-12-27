@@ -542,6 +542,7 @@ T* get_static_field_address(const metadata::RtFieldInfo* field)
 RtResult<const RtStackObject*> Interpreter::execute(const metadata::RtMethodInfo* method, const interp::RtStackObject* params)
 {
     MachineState& ms = MachineState::get_global_machine_state();
+    MachineState::ExecutionGuard exec_guard;
     MachineStateSavePoint sp(ms);
     DECLARING_AND_UNWRAP_OR_RET_ERR_ON_FAIL3(InterpFrame*, frame, ms.enter_frame_from_native(method, params));
 

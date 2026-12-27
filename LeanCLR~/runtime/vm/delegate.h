@@ -27,6 +27,9 @@ class Delegate
                                                       const interp::RtStackObject* params, interp::RtStackObject* ret) noexcept;
     static RtResultVoid end_invoke_delegate_invoker(metadata::RtManagedMethodPointer method_pointer, const metadata::RtMethodInfo* method,
                                                     const interp::RtStackObject* params, interp::RtStackObject* ret) noexcept;
+
+    // Deferred (single-threaded async) invocation of AsyncCallback registered by BeginInvoke.
+    static void pump_async_callbacks() noexcept;
     static RtResultVoid newobj_delegate_invoker(metadata::RtManagedMethodPointer method_pointer, const metadata::RtMethodInfo* method,
                                                 const interp::RtStackObject* params, interp::RtStackObject* ret) noexcept;
 };

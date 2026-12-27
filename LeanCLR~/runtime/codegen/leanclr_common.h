@@ -311,8 +311,9 @@
         retVar = (retType)__result.unwrap();                                                              \
     } while (0)
 
-#define LEANCLR_CODEGEN_ICALL_TRY_BEGIN() \
-    try                                   \
+#define LEANCLR_CODEGEN_ICALL_TRY_BEGIN()                                         \
+    leanclr::interp::MachineState::ExecutionReleaseScope __leanclr_icall_scope;   \
+    try                                                                           \
     {
 #define LEANCLR_CODEGEN_ICALL_TRY_END_AND_CATCH() \
     }                                             \
@@ -569,25 +570,26 @@ class AotFrameScope
 {
   public:
     explicit AotFrameScope(const metadata::RtMethodInfo* method) noexcept
-        : _old_frame_top(interp::MachineState::get_global_machine_state().enter_frame_from_icall_or_intrinsic(method))
+        : _ms(&interp::MachineState::get_global_machine_state()), _old_frame_top(_ms->enter_frame_from_icall_or_intrinsic(method))
     {
     }
 
     AotFrameScope(const metadata::RtMethodInfo* method, interp::RtStackObject* roots, uint32_t root_count) noexcept
-        : _old_frame_top(interp::MachineState::get_global_machine_state().enter_frame_from_icall_or_intrinsic(
-              method, roots, root_count, interp::InterpFrameRootScanMode::ExplicitObjectRoots))
+        : _ms(&interp::MachineState::get_global_machine_state()),
+          _old_frame_top(_ms->enter_frame_from_icall_or_intrinsic(method, roots, root_count, interp::InterpFrameRootScanMode::ExplicitObjectRoots))
     {
     }
 
     ~AotFrameScope() noexcept
     {
-        interp::MachineState::get_global_machine_state().leave_frame_from_icall_or_intrinsic(_old_frame_top);
+        _ms->leave_frame_from_icall_or_intrinsic(_old_frame_top);
     }
 
     AotFrameScope(const AotFrameScope&) = delete;
     AotFrameScope& operator=(const AotFrameScope&) = delete;
 
   private:
+    interp::MachineState* _ms;
     uint32_t _old_frame_top;
 };
 

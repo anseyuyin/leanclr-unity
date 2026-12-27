@@ -6,6 +6,10 @@
 
 namespace leanclr
 {
+namespace interp
+{
+union RtStackObject;
+}
 namespace vm
 {
 
@@ -15,6 +19,9 @@ class Marshal
     static void* alloc_hglobal(size_t size);
     static void* re_alloc_hglobal(void* ptr, size_t size);
     static void free_hglobal(void* ptr);
+
+    static RtResultVoid invoke_native_delegate(RtDelegate* delegate, const metadata::RtMethodInfo* invoke_method,
+                                               interp::RtStackObject* args, interp::RtStackObject* ret) noexcept;
 
     static void* alloc_co_task_mem(int32_t size);
     static void* re_alloc_co_task_mem(void* ptr, int32_t size);
